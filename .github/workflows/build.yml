@@ -1,4 +1,4 @@
-name: Compila MultiHub (Windows: instal·lador i portable)
+name: "Compila MultiHub (Windows — instal·lador i portable)"
 
 on:
   push:
