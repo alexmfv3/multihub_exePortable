@@ -24,10 +24,16 @@ inMainWorld(() => {
   const Orig = window.Notification;
   if (!api || !Orig || Orig.__mh) return;
 
+  // "silent" i "renotify" no poden anar junts: el navegador llança un error i la web
+  // pot acabar fent sonar el seu propi avís. En silenciar, també traiem "renotify".
   const fix = (opts) => {
     const f = api.flags();
-    return f.silent ? { ...(opts || {}), silent: true } : (opts || {});
+    return f.silent ? { ...(opts || {}), silent: true, renotify: false } : (opts || {});
   };
+  // Amb les notificacions desactivades, el main denega el permís (així tampoc no en pot
+  // mostrar el service worker). A la web li diem que sí que el té, perquè no insisteixi
+  // amb avisos de "Activa les notificacions".
+  const off = () => api.flags().notify === false;
 
   function MHNotification(title, opts) {
     if (api.flags().notify === false) {
@@ -41,11 +47,26 @@ inMainWorld(() => {
     return n;
   }
   MHNotification.prototype = Orig.prototype;
-  Object.defineProperty(MHNotification, 'permission', { get: () => Orig.permission });
+  Object.defineProperty(MHNotification, 'permission', { get: () => (off() ? 'granted' : Orig.permission) });
   Object.defineProperty(MHNotification, 'maxActions', { get: () => Orig.maxActions });
-  MHNotification.requestPermission = (...a) => Orig.requestPermission(...a);
+  MHNotification.requestPermission = (cb) => {
+    if (!off()) return Orig.requestPermission(cb);
+    if (typeof cb === 'function') cb('granted');
+    return Promise.resolve('granted');
+  };
   MHNotification.__mh = true;
   window.Notification = MHNotification;
+
+  const perms = navigator.permissions;
+  if (perms && perms.query) {
+    const q = perms.query.bind(perms);
+    perms.query = (desc) => q(desc).then((st) => {
+      if (desc && desc.name === 'notifications' && off()) {
+        try { Object.defineProperty(st, 'state', { get: () => 'granted', configurable: true }); } catch { /* ignora */ }
+      }
+      return st;
+    });
+  }
 
   const proto = window.ServiceWorkerRegistration && window.ServiceWorkerRegistration.prototype;
   if (proto && proto.showNotification) {

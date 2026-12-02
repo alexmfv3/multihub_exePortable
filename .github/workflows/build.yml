@@ -1,4 +1,4 @@
-name: Compila MultiHub (Windows portable)
+name: Compila MultiHub (Windows: instal·lador i portable)
 
 on:
   push:
@@ -21,8 +21,8 @@ jobs:
       - name: Instal·la dependències
         run: npm install --no-audit --no-fund
 
-      - name: Compila (portable .exe + .zip)
-        run: npx electron-builder --win portable zip --x64 --publish never
+      - name: Compila (instal·lador + portable .exe + .zip)
+        run: npx electron-builder --win nsis portable zip --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
@@ -42,4 +42,4 @@ jobs:
           gh release delete darrera --yes --cleanup-tag || true
           gh release create darrera dist/*.exe dist/*.zip \
             --title "MultiHub — darrera compilació" \
-            --notes "Compilat automàticament a partir del commit ${GITHUB_SHA::7}. Descarrega el .zip (recomanat) o el .exe portable."
+            --notes "Compilat automàticament a partir del commit ${GITHUB_SHA::7}. **MultiHub-*-setup.exe**: instal·lador (dades a %APPDATA%\\MultiHub). **MultiHub-*-portable.exe**: portable d'un sol fitxer. **.zip**: portable en carpeta (arrenca més ràpid)."
