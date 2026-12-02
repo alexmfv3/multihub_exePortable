@@ -11,6 +11,7 @@ const Lock = require('./lock');
 const Downloads = require('./downloads');
 const { enableScreenShare } = require('./screen-picker');
 const adblock = require('./adblock');
+const watchResume = require('./resume');
 
 const DEV = process.argv.includes('--dev');
 const SIDEBAR = 72;
@@ -50,6 +51,12 @@ const AUTH_HOSTS = [
 (function setupPortable() {
   const fs = require('fs');
   let base = process.env.PORTABLE_EXECUTABLE_DIR || null;
+  // Versió instal·lada (instal·lador NSIS): té un desinstal·lador al costat de l'executable.
+  // Llavors fem servir la carpeta d'usuari (%APPDATA%\MultiHub), perquè les dades no es
+  // perdin en actualitzar o desinstal·lar el programa.
+  const installed = !base && app.isPackaged &&
+    fs.readdirSync(path.dirname(process.execPath)).some(f => /^Uninstall .*\.exe$/i.test(f));
+  if (installed) return;
   if (!base && app.isPackaged) base = path.dirname(process.execPath);
   if (!base && fs.existsSync(path.join(__dirname, '..', '..', 'portable.txt'))) base = path.join(__dirname, '..', '..');
   if (!base) return;
@@ -138,8 +145,16 @@ function prepareSession(ses) {
   if (ses.__multihub) return;
   ses.__multihub = true;
   ses.setUserAgent(CHROME_UA);
-  ses.setPermissionRequestHandler((_wc, perm, cb) => cb(ALLOWED_PERMISSIONS.has(perm)));
-  ses.setPermissionCheckHandler((_wc, perm) => ALLOWED_PERMISSIONS.has(perm));
+  // "Mostra notificacions" desactivat → es denega el permís a nivell de sessió. És l'única
+  // manera de bloquejar també les notificacions que llança el service worker de la web
+  // (WhatsApp Web), que no passen pel preload de la pàgina. La pàgina continua creient
+  // que té permís (vegeu service-preload.js) i no mostra avisos per activar-lo.
+  const allowed = (perm) => {
+    if (perm === 'notifications') return service(ses.__mhServiceId)?.notifications !== false;
+    return ALLOWED_PERMISSIONS.has(perm);
+  };
+  ses.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed(perm)));
+  ses.setPermissionCheckHandler((_wc, perm) => allowed(perm));
   enableScreenShare(ses, () => win); // compartir pantalla a les trucades
   downloads.attach(ses);
   ses.webRequest.onBeforeSendHeaders((d, cb) => {
@@ -147,8 +162,53 @@ function prepareSession(ses) {
     cb({ requestHeaders: d.requestHeaders });
   });
   const preload = path.join(__dirname, '..', 'preload', 'service-preload.js');
-  if (typeof ses.registerPreloadScript === 'function') ses.registerPreloadScript({ type: 'frame', filePath: preload });
-  else ses.setPreloads([...ses.getPreloads(), preload]);
+  if (typeof ses.registerPreloadScript === 'function') {
+    ses.registerPreloadScript({ type: 'frame', filePath: preload });
+    // Electron 35+: preload també dins dels service workers (notificacions de WhatsApp Web)
+    try {
+      ses.registerPreloadScript({ type: 'service-worker', filePath: path.join(__dirname, '..', 'preload', 'sw-preload.js') });
+      hookServiceWorkers(ses);
+    } catch (err) { console.warn('Sense preload de service worker:', err.message); }
+  } else ses.setPreloads([...ses.getPreloads(), preload]);
+}
+
+// Canal IPC amb els service workers de la sessió (els seus missatges no arriben a ipcMain)
+function hookServiceWorkers(ses) {
+  const sw = ses.serviceWorkers;
+  if (!sw || typeof sw.getWorkerFromVersionID !== 'function') return;
+  const hooked = new Set();
+  const hook = (versionId) => {
+    if (hooked.has(versionId)) return;
+    let w; try { w = sw.getWorkerFromVersionID(versionId); } catch { return; }
+    if (!w || !w.ipc) return;
+    hooked.add(versionId);
+    try { w.ipc.handle('mh:flags', () => soundFlags(service(ses.__mhServiceId))); } catch { /* ja registrat */ }
+    w.ipc.on('mh:notification-click', () => focusService(ses.__mhServiceId));
+  };
+  sw.on('running-status-changed', ({ versionId, runningStatus }) => {
+    if (runningStatus === 'starting' || runningStatus === 'running') hook(versionId);
+    else if (runningStatus === 'stopped') hooked.delete(versionId);
+  });
+  try { for (const id of Object.keys(sw.getAllRunning?.() || {})) hook(Number(id)); } catch { /* ignora */ }
+}
+
+// Envia l'estat de so/notificacions a tots els service workers en marxa d'una sessió
+function pushFlagsToWorkers(ses, flags) {
+  const sw = ses.serviceWorkers;
+  if (!sw || typeof sw.getWorkerFromVersionID !== 'function') return;
+  try {
+    for (const id of Object.keys(sw.getAllRunning?.() || {})) {
+      try { sw.getWorkerFromVersionID(Number(id))?.send('mh:flags', flags); } catch { /* ignora */ }
+    }
+  } catch { /* ignora */ }
+}
+
+// Mostra MultiHub i obre un servei (clic en una notificació)
+function focusService(id) {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+  if (id && !lock.locked) activate(id);
 }
 
 function layout() {
@@ -380,6 +440,8 @@ function buildMenu() {
       { label: 'Redueix', accelerator: 'CmdOrCtrl+-', click: act('zoomOut') },
       { label: 'Mida real', accelerator: 'CmdOrCtrl+0', click: act('zoomReset') },
       { type: 'separator' },
+      { label: 'Recarrega tots els serveis', accelerator: 'CmdOrCtrl+Shift+R', click: () => !lock.locked && reloadAllServices('manual') },
+      { type: 'separator' },
       { label: 'Silencia / activa el so', accelerator: 'CmdOrCtrl+Shift+M', click: act('mute') },
       { label: 'Eines de desenvolupament del servei', accelerator: 'CmdOrCtrl+Shift+I', click: act('devtools') },
       { label: 'Eines de desenvolupament de MultiHub', accelerator: 'CmdOrCtrl+Alt+I', click: () => win.webContents.openDevTools({ mode: 'detach' }) }
@@ -417,9 +479,11 @@ function setSound(svc, patch) {
   if ('notifications' in patch) svc.notifications = !!patch.notifications;
   views.get(svc.id)?.view?.webContents.setAudioMuted(!!svc.muted);
   const ses = session.fromPartition(`persist:service-${svc.id}`);
+  const flags = soundFlags(svc);
   for (const wc of require('electron').webContents.getAllWebContents()) {
-    if (wc.session === ses && !wc.isDestroyed()) wc.send('mh:flags', soundFlags(svc));
+    if (wc.session === ses && !wc.isDestroyed()) wc.send('mh:flags', flags);
   }
+  pushFlagsToWorkers(ses, flags);
   store.save(); broadcast();
 }
 
@@ -493,6 +557,30 @@ async function startServices() {
   layout(); broadcast();
 }
 
+// ── Recàrrega de tots els serveis (en tornar de la suspensió o a mà) ────────
+// Es recarreguen d'un en un per no saturar la CPU ni la xarxa. Si un servei té una
+// finestra pròpia oberta (p. ex. una trucada de WhatsApp), no es toca.
+let reloadingAll = false;
+async function reloadAllServices(reason = 'manual') {
+  if (reloadingAll || !servicesStarted) return;
+  reloadingAll = true;
+  try {
+    const all = require('electron').webContents.getAllWebContents();
+    for (const svc of store.data.services) {
+      const v = views.get(svc.id);
+      if (!v?.view) continue;
+      const wc = v.view.webContents;
+      if (wc.isDestroyed()) continue;
+      const busy = all.some(o => o !== wc && !o.isDestroyed() && o.getType() === 'window' && o.session === wc.session);
+      if (busy && reason !== 'manual') continue;
+      if (v.crashed) { destroyView(svc.id); await createView(svc); }
+      else wc.reload();
+      await new Promise(r => setTimeout(r, 800));
+    }
+    layout(); broadcast();
+  } finally { reloadingAll = false; }
+}
+
 async function chooseIcon(id) {
   const svc = service(id); if (!svc) return;
   const r = await dialog.showOpenDialog(win, { title: 'Tria una imatge per a la icona', properties: ['openFile'],
@@ -543,13 +631,7 @@ function registerIpc() {
   // En tornar a la finestra amb el servei obert, la resposta ja compta com a vista
   win.on('focus', () => { const v = views.get(store.data.activeId); if (v?.aiPending) { v.aiPending = false; broadcast(); } });
 
-  ipcMain.on('mh:notification-click', (e) => {
-    const id = e.sender.session?.__mhServiceId;
-    if (!win || win.isDestroyed()) return;
-    if (win.isMinimized()) win.restore();
-    win.show(); win.focus();
-    if (id && !lock.locked) activate(id);
-  });
+  ipcMain.on('mh:notification-click', (e) => focusService(e.sender.session?.__mhServiceId));
 
   handle('state:get', () => state());
 
@@ -767,6 +849,17 @@ app.whenReady().then(async () => {
   buildMenu();
   try { createTray(); } catch (err) { console.warn('Sense safata del sistema:', err.message); }
   registerIpc();
+
+  // En tornar d'una suspensió llarga (o d'una estona sense xarxa), recarrega els serveis
+  // perquè es tornin a sincronitzar sencers (missatges que falten o desordenats).
+  watchResume({
+    isEnabled: () => store.data.settings.reloadAfterResume !== false,
+    thresholdMinutes: () => Number(store.data.settings.reloadAfterResumeMinutes) || 10,
+    onStale: ({ reason, minutes }) => {
+      console.log(`MultiHub: ${minutes} min aturat (${reason}); es recarreguen els serveis.`);
+      reloadAllServices(reason);
+    }
+  });
 
   // Amb contrasenya mestra, els serveis no es carreguen fins que es desbloqueja
   if (!lock.locked) await startServices();

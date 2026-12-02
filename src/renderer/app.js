@@ -445,6 +445,17 @@ function showSettings() {
       row('Bloquejador d\'anuncis integrat', 'Filtres d\'uBlock Origin i EasyList, també per a YouTube. Es pot desactivar per servei amb el clic dret.', set('adblock')),
       row('Compatibilitat d\'inici de sessió de Google', 'Evita l\'error "Aquest navegador pot no ser segur".', set('googleLoginCompat')));
 
+    // Sincronització en tornar
+    const resumeMin = h('select', { disabled: S.settings.reloadAfterResume === false,
+      onchange: () => mh.updateSettings({ reloadAfterResumeMinutes: Number(resumeMin.value) }) },
+      [1, 5, 10, 30, 60].map(m => h('option', { value: String(m), text: `Si ha estat aturat més de ${m} min`,
+        selected: (S.settings.reloadAfterResumeMinutes || 10) === m })));
+    body.append(h('h3', { text: 'Sincronització' }),
+      row('Recarrega els serveis en tornar de la suspensió',
+        'Després d\'una estona amb l\'ordinador aturat o sense xarxa, WhatsApp i altres xats poden perdre missatges o mostrar-los desordenats. Recarregar-los els torna a sincronitzar amb el mòbil. També a mà: Ctrl+Shift+R.',
+        set('reloadAfterResume')),
+      row('Quan', null, resumeMin));
+
     // Descàrregues
     body.append(h('h3', { text: 'Descàrregues' }),
       row('Carpeta de descàrregues', S.settings.downloadDir || 'Carpeta de Baixades de l\'usuari',
@@ -483,7 +494,7 @@ function showSettings() {
           h('div', { class: 'row pw-row' }, off, h('button', { class: 'danger', text: 'Desactiva', onclick: () => run(() => mh.lock.disable(off.value), 'Contrasenya mestra desactivada') }))));
     }
 
-    body.append(h('p', { class: 'hint', text: 'Dreceres: Ctrl+1…9 canviar de servei · Ctrl+Tab següent · Ctrl+R recarregar · Ctrl+N afegir · Ctrl+E extensions · Ctrl+J descàrregues · Ctrl+L bloquejar · Ctrl+Shift+M silenciar.' }));
+    body.append(h('p', { class: 'hint', text: 'Dreceres: Ctrl+1…9 canviar de servei · Ctrl+Tab següent · Ctrl+R recarregar · Ctrl+Shift+R recarregar-ho tot · Ctrl+N afegir · Ctrl+E extensions · Ctrl+J descàrregues · Ctrl+L bloquejar · Ctrl+Shift+M silenciar.' }));
   };
   fill();
   openModal('Configuració', body, [], { refresh: fill });

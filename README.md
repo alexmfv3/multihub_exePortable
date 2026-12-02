@@ -19,8 +19,12 @@ amb una novetat principal: **extensions de navegador compartides per tots els se
   Amb la contrasenya activa, els serveis no es carreguen fins que es desbloqueja.
 - **Gestor de descàrregues** (Ctrl+J) per a tots els serveis: progrés, pausa, reprendre, cancel·lar, obrir, mostrar a la carpeta i historial.
 - Comptador de no llegits a cada icona, al títol, a la barra de tasques i a la safata del sistema.
+- **Silenciar** un servei el deixa sense cap so (també les notificacions que llança el service worker de la web, com fa WhatsApp);
+  **desactivar-ne les notificacions** fa que no en surti cap.
 - Arrossegar per reordenar, silenciar, desactivar (allibera memòria), zoom per servei, menú contextual, corrector ortogràfic.
-- Dreceres: `Ctrl+1…9`, `Ctrl+Tab`, `Ctrl+R`, `Ctrl+N`, `Ctrl+E`, `Ctrl+Shift+M`, `Ctrl+Shift+I`, `Alt+←/→`.
+- **Sincronització en tornar de la suspensió**: si l'ordinador ha estat aturat o sense xarxa una estona (10 min per defecte),
+  els serveis es recarreguen sols perquè WhatsApp i companyia tornin a mostrar tots els missatges i en ordre. També a mà amb `Ctrl+Shift+R`.
+- Dreceres: `Ctrl+1…9`, `Ctrl+Tab`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+N`, `Ctrl+E`, `Ctrl+Shift+M`, `Ctrl+Shift+I`, `Alt+←/→`.
 - Tancar a la safata, iniciar minimitzat, instància única.
 
 ## Executar i compilar
@@ -29,7 +33,7 @@ amb una novetat principal: **extensions de navegador compartides per tots els se
 npm install
 npm start            # executar
 npm run dev          # amb DevTools
-npm run dist:win     # genera les dues versions portables a dist/
+npm run dist:win     # genera l'instal·lador i les versions portables a dist/
 ```
 
 Requereix Node.js 18 o superior.
@@ -41,8 +45,9 @@ MultiHub és **100% portable**: no s'instal·la, i tots els comptes, sessions i 
 
 | Fitxer a `dist/` | Ús |
 |---|---|
-| `MultiHub-0.1.0-portable.exe` | Un sol fitxer. Cada vegada que arrenca es descomprimeix a una carpeta temporal (triga uns segons). |
-| `MultiHub-0.1.0-win-x64.zip` | Una carpeta amb `MultiHub.exe`. **Arrenca més ràpid**, i és la recomanada per a ús diari. |
+| `MultiHub-0.2.0-setup.exe` | **Instal·lador** (no cal ser administrador). Crea accessos directes i desa les dades a `%APPDATA%\MultiHub`, de manera que es conserven en actualitzar. |
+| `MultiHub-0.2.0-portable.exe` | Un sol fitxer. Cada vegada que arrenca es descomprimeix a una carpeta temporal (triga uns segons). |
+| `MultiHub-0.2.0-win-x64.zip` | Una carpeta amb `MultiHub.exe`. **Arrenca més ràpid**, i és la recomanada per a ús diari. |
 
 Si la carpeta no té permís d'escriptura (p. ex. dins de `C:\Program Files`), l'app fa servir `%APPDATA%\MultiHub`.
 Per provar el mode portable amb `npm start`, crea un fitxer buit `portable.txt` a l'arrel del projecte.
