@@ -45,9 +45,15 @@ MultiHub és **100% portable**: no s'instal·la, i tots els comptes, sessions i 
 
 | Fitxer a `dist/` | Ús |
 |---|---|
-| `MultiHub-0.2.0-setup.exe` | **Instal·lador** (no cal ser administrador). Crea accessos directes i desa les dades a `%APPDATA%\MultiHub`, de manera que es conserven en actualitzar. |
-| `MultiHub-0.2.0-portable.exe` | Un sol fitxer. Cada vegada que arrenca es descomprimeix a una carpeta temporal (triga uns segons). |
-| `MultiHub-0.2.0-win-x64.zip` | Una carpeta amb `MultiHub.exe`. **Arrenca més ràpid**, i és la recomanada per a ús diari. |
+| `MultiHub-0.2.1-setup.exe` | **Instal·lador** (no cal ser administrador). Crea accessos directes i desa les dades a `%APPDATA%\MultiHub`, de manera que es conserven en actualitzar. |
+| `MultiHub-0.2.1-portable.exe` | Un sol fitxer. Cada vegada que arrenca es descomprimeix a una carpeta temporal (triga uns segons). |
+| `MultiHub-0.2.1-win-x64.zip` | Una carpeta amb `MultiHub.exe`. **Arrenca més ràpid**, i és la recomanada per a ús diari. |
+
+> ⚠️ **No obris mai dues còpies de les mateixes dades** (p. ex. el portable i l'instal·lat amb les dades copiades,
+> o la mateixa carpeta en dos ordinadors). Per a WhatsApp són el mateix dispositiu: cada missatge arriba només a la
+> primera còpia que es connecta, i a l'altra hi falten trossos de conversa. Tampoc no posis la carpeta dins de
+> OneDrive/Dropbox. MultiHub avisa si detecta que les dades s'han obert en un altre lloc.
+> El registre `logs/multihub.log` de la carpeta de dades anota suspensions, represes i recàrregues.
 
 Si la carpeta no té permís d'escriptura (p. ex. dins de `C:\Program Files`), l'app fa servir `%APPDATA%\MultiHub`.
 Per provar el mode portable amb `npm start`, crea un fitxer buit `portable.txt` a l'arrel del projecte.
