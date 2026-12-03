@@ -1,7 +1,7 @@
 {
   "name": "multihub",
   "productName": "MultiHub",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Gestor de serveis web multi-compte (inspirat en Ferdium) amb extensions de navegador compartides entre tots els serveis",
   "main": "src/main/main.js",
   "author": "AlexMF",

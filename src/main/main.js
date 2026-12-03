@@ -1,7 +1,7 @@
 const path = require('path');
 const crypto = require('crypto');
 const {
-  app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, Tray, nativeImage, dialog, clipboard, Notification
+  app, BrowserWindow, WebContentsView, ipcMain, session, shell, Menu, Tray, nativeImage, dialog, clipboard, Notification, powerMonitor
 } = require('electron');
 const Store = require('./store');
 const CATALOG = require('./catalog');
@@ -12,6 +12,7 @@ const Downloads = require('./downloads');
 const { enableScreenShare } = require('./screen-picker');
 const adblock = require('./adblock');
 const watchResume = require('./resume');
+const { checkDataFolder, log: mhLog } = require('./data-guard');
 
 const DEV = process.argv.includes('--dev');
 const SIDEBAR = 72;
@@ -251,7 +252,7 @@ async function createView(svc) {
   wc.on('did-start-loading', () => { entry.loading = true; broadcast(); });
   wc.on('did-stop-loading', () => { entry.loading = false; broadcast(); });
   wc.on('did-finish-load', () => wc.setZoomFactor(service(svc.id)?.zoom || 1));
-  wc.on('render-process-gone', () => { entry.crashed = true; broadcast(); });
+  wc.on('render-process-gone', (_e, d) => { entry.crashed = true; mhLog(`Procés del servei aturat (${d?.reason}): ${svc.name}`); broadcast(); });
 
   wc.setWindowOpenHandler(({ url }) => {
     const u = safeUrl(url);
@@ -572,7 +573,8 @@ async function reloadAllServices(reason = 'manual') {
       const wc = v.view.webContents;
       if (wc.isDestroyed()) continue;
       const busy = all.some(o => o !== wc && !o.isDestroyed() && o.getType() === 'window' && o.session === wc.session);
-      if (busy && reason !== 'manual') continue;
+      if (busy && reason !== 'manual') { mhLog(`Recàrrega (${reason}) omesa, finestra oberta: ${svc.name}`); continue; }
+      mhLog(`Recàrrega (${reason}): ${svc.name}`);
       if (v.crashed) { destroyView(svc.id); await createView(svc); }
       else wc.reload();
       await new Promise(r => setTimeout(r, 800));
@@ -849,6 +851,9 @@ app.whenReady().then(async () => {
   buildMenu();
   try { createTray(); } catch (err) { console.warn('Sense safata del sistema:', err.message); }
   registerIpc();
+  powerMonitor.on('suspend', () => mhLog('Suspensió'));
+  powerMonitor.on('resume', () => mhLog('Represa'));
+  win.webContents.once('did-finish-load', () => checkDataFolder(store, win).catch(err => mhLog('dataGuard: ' + err.message)));
 
   // En tornar d'una suspensió llarga (o d'una estona sense xarxa), recarrega els serveis
   // perquè es tornin a sincronitzar sencers (missatges que falten o desordenats).
@@ -856,7 +861,7 @@ app.whenReady().then(async () => {
     isEnabled: () => store.data.settings.reloadAfterResume !== false,
     thresholdMinutes: () => Number(store.data.settings.reloadAfterResumeMinutes) || 10,
     onStale: ({ reason, minutes }) => {
-      console.log(`MultiHub: ${minutes} min aturat (${reason}); es recarreguen els serveis.`);
+      mhLog(`${minutes} min aturat (${reason}): es recarreguen els serveis`);
       reloadAllServices(reason);
     }
   });
