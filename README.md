@@ -45,9 +45,9 @@ MultiHub és **100% portable**: no s'instal·la, i tots els comptes, sessions i 
 
 | Fitxer a `dist/` | Ús |
 |---|---|
-| `MultiHub-0.2.1-setup.exe` | **Instal·lador** (no cal ser administrador). Crea accessos directes i desa les dades a `%APPDATA%\MultiHub`, de manera que es conserven en actualitzar. |
-| `MultiHub-0.2.1-portable.exe` | Un sol fitxer. Cada vegada que arrenca es descomprimeix a una carpeta temporal (triga uns segons). |
-| `MultiHub-0.2.1-win-x64.zip` | Una carpeta amb `MultiHub.exe`. **Arrenca més ràpid**, i és la recomanada per a ús diari. |
+| `MultiHub-0.2.2-setup.exe` | **Instal·lador** (no cal ser administrador). Crea accessos directes i desa les dades a `%APPDATA%\MultiHub`, de manera que es conserven en actualitzar. |
+| `MultiHub-0.2.2-portable.exe` | Un sol fitxer. Cada vegada que arrenca es descomprimeix a una carpeta temporal (triga uns segons). |
+| `MultiHub-0.2.2-win-x64.zip` | Una carpeta amb `MultiHub.exe`. **Arrenca més ràpid**, i és la recomanada per a ús diari. |
 
 > ⚠️ **No obris mai dues còpies de les mateixes dades** (p. ex. el portable i l'instal·lat amb les dades copiades,
 > o la mateixa carpeta en dos ordinadors). Per a WhatsApp són el mateix dispositiu: cada missatge arriba només a la
