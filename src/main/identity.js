@@ -7,8 +7,10 @@
 // recàrrega, i això trencava el flux de Google després de posar la contrasenya
 // (la pàgina es quedava carregant per sempre).
 //
-//  · Serveis de Google (Gmail, Drive, YouTube Music...): Firefox de forma permanent,
-//    a tota la sessió (pàgina, service workers i peticions).
+//  · Serveis de Google (Gmail, Drive, YouTube Music...): Chrome, com qualsevol altre.
+//    ABANS eren Firefox de forma permanent, però Google envia a cada navegador un codi
+//    diferent, i el de Firefox dins de Chromium no deixava adjuntar fitxers a Gmail (ni
+//    amb el clip ni arrossegant-los). Ara només l'inici de sessió es fa com a Firefox.
 //  · Finestres emergents cap a accounts.google.com (p. ex. "Continua amb Google" de
 //    Claude): Firefox des que es creen, abans de carregar res.
 //  · Altres serveis que redirigeixen a Google: s'atura la redirecció, es canvia la
@@ -51,6 +53,13 @@ module.exports = function createIdentity({ isEnabled }) {
     if (startFirefox) wc.__mhPermanent = true;
 
     const onNav = (e, url) => {
+      // Sortint de l'inici de sessió cap a Gmail/Drive...: tornem a Chrome ABANS de carregar-lo,
+      // perquè Google no ens serveixi la versió per a Firefox.
+      if (wc.__mhTemp && !wc.__mhPermanent && wc.__mhHomeHost && host(url) === wc.__mhHomeHost) {
+        e.preventDefault();
+        setImmediate(() => { wc.__mhTemp = false; set(wc, false); wc.loadURL(url); });
+        return;
+      }
       if (!isEnabled() || wc.__mhPermanent || firefoxWCs.has(wc.id)) return;
       if (!isGoogleLogin(url)) return;
       e.preventDefault();
@@ -68,10 +77,13 @@ module.exports = function createIdentity({ isEnabled }) {
 
   /** Per a la vista principal d'un servei, abans de carregar la seva URL. */
   function forService(wc, ses, url) {
-    const ff = isEnabled() && isGoogleService(url);
-    ses.__mhFirefox = ff;
-    ses.setUserAgent(ff ? FIREFOX_UA : CHROME_UA);
-    wc.__mhPermanent = ff;
+    // Si la pàgina inicial ja és l'inici de sessió, comencem com a Firefox (temporal)
+    const ff = isEnabled() && isGoogleLogin(url);
+    ses.__mhFirefox = false;
+    ses.setUserAgent(CHROME_UA);
+    wc.__mhPermanent = false;
+    wc.__mhTemp = ff;
+    wc.__mhHomeHost = isGoogleService(url) ? host(url) : null; // p. ex. mail.google.com
     set(wc, ff);
   }
 
