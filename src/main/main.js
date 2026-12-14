@@ -99,7 +99,9 @@ function state() {
       const v = views.get(s.id) || {};
       const cat = CATALOG.find(c => c.type === s.type) || {};
       return { ...s, color: cat.color, badge: (v.badge || 0) + (v.aiPending ? 1 : 0), icon: icons.get(icons.keyFor(s)),
-        loading: !!v.loading, crashed: !!v.crashed };
+        loading: !!v.loading, crashed: !!v.crashed, mainTitle: v.title || '',
+        tabs: (v.tabs || []).map(t => ({ id: t.id, title: t.title || t.url || '', loading: !!t.loading })),
+        activeTab: v.activeTab || null };
     }),
     groups: store.data.groups,
     lock: lock.publicState(),
@@ -217,14 +219,17 @@ function layout() {
   const [w, h] = win.getContentSize();
   const bounds = { x: SIDEBAR, y: TOOLBAR, width: Math.max(0, w - SIDEBAR), height: Math.max(0, h - TOOLBAR) };
   for (const [id, v] of views) {
+    if (!v.view) continue; // encara s'està creant
+    const show = !overlay && !lock.locked && id === store.data.activeId;
     v.view.setBounds(bounds);
-    v.view.setVisible(!overlay && !lock.locked && id === store.data.activeId);
+    v.view.setVisible(show && !v.activeTab);
+    for (const t of v.tabs || []) { t.view.setBounds(bounds); t.view.setVisible(show && v.activeTab === t.id); }
   }
 }
 
 async function createView(svc) {
   if (views.has(svc.id) || !svc.enabled) return;
-  const entry = { view: null, badge: 0, loading: true, crashed: false };
+  const entry = { view: null, badge: 0, loading: true, crashed: false, tabs: [], activeTab: null };
   views.set(svc.id, entry);
 
   const ses = session.fromPartition(`persist:service-${svc.id}`);
@@ -254,24 +259,136 @@ async function createView(svc) {
   wc.on('did-finish-load', () => wc.setZoomFactor(service(svc.id)?.zoom || 1));
   wc.on('render-process-gone', (_e, d) => { entry.crashed = true; mhLog(`Procés del servei aturat (${d?.reason}): ${svc.name}`); broadcast(); });
 
-  wc.setWindowOpenHandler(({ url }) => {
-    const u = safeUrl(url);
-    const cur = safeUrl(wc.getURL());
-    const popupWin = (extra = {}) => ({ action: 'allow', overrideBrowserWindowOptions: {
-      autoHideMenuBar: true, ...extra, webPreferences: { session: ses, contextIsolation: true, sandbox: true, ...CALL_PREFS } } });
-    // Les trucades de WhatsApp Web s'obren en una finestra a part (about:blank o del mateix domini)
-    if (!u || url === 'about:blank') return popupWin({ width: 900, height: 650 });
-    if (!/^https?:$/.test(u.protocol)) return { action: 'deny' };
-    const inApp = AUTH_HOSTS.includes(u.hostname) || (cur && baseDomain(u.hostname) === baseDomain(cur.hostname));
-    if (inApp) identity.notePopup(url);
-    if (inApp) return popupWin({ width: 1000, height: 750 });
-    shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  wc.setWindowOpenHandler(openHandler(svc.id, wc));
 
   attachContextMenu(wc);
 
   wc.loadURL(svc.url);
+}
+
+// ── Finestres que obre un servei: pestanyes o finestres emergents ───────────
+//  · Enllaços del mateix lloc (target=_blank, "obre en una pestanya nova"...) → PESTANYA
+//    dins de MultiHub, al costat del nom del servei.
+//  · window.open amb mida (finestres "emergents" de veritat: redactar a part de Gmail...),
+//    trucades de WhatsApp (about:blank) i inicis de sessió (Google, Microsoft...) → finestra,
+//    perquè necessiten comunicar-se amb la pàgina que les ha obert i tancar-se soles.
+//  · Enllaços a altres webs → navegador del sistema.
+function openHandler(svcId, wc) {
+  return ({ url, disposition }) => {
+    const ses = wc.session;
+    const u = safeUrl(url);
+    const cur = safeUrl(wc.getURL());
+    const prefs = { session: ses, contextIsolation: true, sandbox: true, spellcheck: true, ...CALL_PREFS };
+    const popupWin = (extra = {}) => ({ action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, ...extra, webPreferences: prefs } });
+    // Les trucades de WhatsApp Web s'obren en una finestra a part (about:blank o del mateix domini)
+    if (!u || url === 'about:blank') return popupWin({ width: 900, height: 650 });
+    if (!/^https?:$/.test(u.protocol)) return { action: 'deny' };
+    const auth = AUTH_HOSTS.includes(u.hostname);
+    const sameSite = cur && baseDomain(u.hostname) === baseDomain(cur.hostname);
+    if (auth || sameSite) identity.notePopup(url);
+    if (auth) return popupWin({ width: 1000, height: 750 });
+    if (sameSite) {
+      if (disposition === 'new-window' || store.data.settings.openInTabs === false) return popupWin({ width: 1000, height: 750 });
+      return { action: 'allow', overrideBrowserWindowOptions: { webPreferences: prefs },
+        createWindow: (options) => {
+          const view = new WebContentsView(options); // adopta el WebContents que ha creat la pàgina (conserva window.opener)
+          addTab(svcId, view, { url, background: disposition === 'background-tab' });
+          return view.webContents;
+        } };
+    }
+    shell.openExternal(url);
+    return { action: 'deny' };
+  };
+}
+
+// ── Pestanyes d'un servei ───────────────────────────────────────────────────
+// La vista principal del servei és la pestanya "Inici" (entry.view). Les altres viuen a
+// entry.tabs i comparteixen la mateixa sessió (mateix compte). No es desen en tancar.
+let tabSeq = 0;
+const cleanTitle = (t) => String(t || '').replace(/^\(\d+\+?\)\s*/, '').trim();
+
+function addTab(svcId, view, { url = '', background = false, load = null } = {}) {
+  const entry = views.get(svcId);
+  const svc = service(svcId);
+  const wc = view.webContents;
+  if (!entry || !svc || !win || win.isDestroyed()) { setImmediate(() => { if (!wc.isDestroyed()) wc.close(); }); return; }
+  const tab = { id: `t${++tabSeq}`, view, title: '', url, loading: true };
+  entry.tabs.push(tab);
+  wc.setAudioMuted(!!svc.muted);
+  win.contentView.addChildView(view);
+  wc.on('page-title-updated', (_e, t) => { tab.title = cleanTitle(t); broadcast(); });
+  wc.on('did-navigate', (_e, u) => { tab.url = u; });
+  wc.on('did-start-loading', () => { tab.loading = true; broadcast(); });
+  wc.on('did-stop-loading', () => { tab.loading = false; if (!tab.title) tab.title = cleanTitle(wc.getTitle()); broadcast(); });
+  wc.on('did-finish-load', () => wc.setZoomFactor(service(svcId)?.zoom || 1));
+  wc.setWindowOpenHandler(openHandler(svcId, wc));
+  attachContextMenu(wc);
+  wc.once('destroyed', () => closeTab(svcId, tab.id, false)); // p. ex. la pàgina fa window.close()
+  if (!background) entry.activeTab = tab.id;
+  layout(); broadcast();
+  if (!background && store.data.activeId === svcId) wc.focus();
+  if (load) wc.loadURL(load);
+  return tab;
+}
+
+function newTab(svcId, url) {
+  const svc = service(svcId); const entry = views.get(svcId);
+  if (!svc || !entry?.view || lock.locked) return;
+  const view = new WebContentsView({ webPreferences: { session: entry.view.webContents.session, contextIsolation: true,
+    sandbox: true, spellcheck: true, ...CALL_PREFS } });
+  addTab(svcId, view, { url: url || svc.url, load: url || svc.url });
+  if (store.data.activeId !== svcId) activate(svcId);
+}
+
+function closeTab(svcId, tabId, closeContents = true) {
+  const entry = views.get(svcId); if (!entry) return;
+  const i = entry.tabs.findIndex(t => t.id === tabId); if (i < 0) return;
+  const [tab] = entry.tabs.splice(i, 1);
+  try { win.contentView.removeChildView(tab.view); } catch { /* ja no hi és */ }
+  if (closeContents && !tab.view.webContents.isDestroyed()) tab.view.webContents.close();
+  if (entry.activeTab === tabId) entry.activeTab = entry.tabs[i - 1]?.id || entry.tabs[i]?.id || null;
+  layout(); broadcast();
+  if (store.data.activeId === svcId) currentWC(svcId)?.focus();
+}
+
+function selectTab(svcId, tabId) {
+  const entry = views.get(svcId); if (!entry) return;
+  entry.activeTab = tabId && entry.tabs.some(t => t.id === tabId) ? tabId : null;
+  if (store.data.activeId !== svcId) activate(svcId);
+  else { layout(); currentWC(svcId)?.focus(); broadcast(); }
+}
+
+function cycleTab(dir) {
+  const entry = views.get(store.data.activeId); if (!entry?.tabs.length) return;
+  const ids = [null, ...entry.tabs.map(t => t.id)];
+  const i = ids.indexOf(entry.activeTab);
+  selectTab(store.data.activeId, ids[(i + dir + ids.length) % ids.length]);
+}
+
+// WebContents de la pestanya que es veu d'un servei
+function currentWC(svcId) {
+  const v = views.get(svcId); if (!v) return null;
+  const t = v.activeTab && v.tabs.find(x => x.id === v.activeTab);
+  return (t ? t.view : v.view)?.webContents || null;
+}
+const allWCs = (v) => [v?.view, ...(v?.tabs || []).map(t => t.view)].filter(Boolean).map(x => x.webContents).filter(w => !w.isDestroyed());
+
+function tabContextMenu(svcId, tabId) {
+  const entry = views.get(svcId); if (!entry) return;
+  const tab = entry.tabs.find(t => t.id === tabId);
+  const wc = tab ? tab.view.webContents : entry.view?.webContents;
+  if (!wc) return;
+  Menu.buildFromTemplate([
+    { label: 'Pestanya nova', accelerator: 'CmdOrCtrl+T', click: () => newTab(svcId) },
+    { label: 'Duplica', click: () => newTab(svcId, wc.getURL()) },
+    { label: 'Recarrega', click: () => wc.reload() },
+    { label: 'Copia l\'enllaç', click: () => clipboard.writeText(wc.getURL()) },
+    { label: 'Obre al navegador', click: () => shell.openExternal(wc.getURL()) },
+    { type: 'separator' },
+    { label: 'Tanca', accelerator: 'CmdOrCtrl+W', enabled: !!tab, click: () => closeTab(svcId, tabId) },
+    { label: 'Tanca les altres pestanyes', enabled: entry.tabs.length > (tab ? 1 : 0),
+      click: () => { for (const t of [...entry.tabs]) if (t.id !== tabId) closeTab(svcId, t.id); } }
+  ]).popup({ window: win });
 }
 
 // ── Menú del botó dret (vistes de servei i finestres que obren) ─────────────
@@ -289,6 +406,8 @@ function attachContextMenu(wc) {
       sep();
     }
     if (p.linkURL) {
+      const sid = wc.session?.__mhServiceId;
+      if (sid && views.has(sid) && isWeb(p.linkURL)) items.push({ label: 'Obre l\'enllaç en una pestanya nova', click: () => newTab(sid, p.linkURL) });
       items.push(
         { label: 'Obre l\'enllaç al navegador', click: () => shell.openExternal(p.linkURL) },
         { label: 'Copia l\'enllaç', click: () => clipboard.writeText(p.linkURL) });
@@ -329,6 +448,7 @@ function attachContextMenu(wc) {
 function destroyView(id) {
   const v = views.get(id);
   if (!v) return;
+  for (const t of [...(v.tabs || [])]) closeTab(id, t.id);
   if (v.view) {
     win.contentView.removeChildView(v.view);
     v.view.webContents.close();
@@ -349,20 +469,22 @@ function activate(id) {
   broadcast();
 }
 
-function activeWC() { return views.get(store.data.activeId)?.view?.webContents || null; }
+function activeWC() { return currentWC(store.data.activeId); }
 
 function serviceAction(id, action) {
-  const svc = service(id); const wc = views.get(id)?.view?.webContents;
+  const svc = service(id); const wc = currentWC(id);
   if (!svc || lock.locked) return;
   switch (action) {
     case 'reload': if (views.get(id)?.crashed) { destroyView(id); createView(svc).then(broadcast); } else wc?.reload(); break;
     case 'back': wc && goBack(wc); break;
     case 'forward': wc && goForward(wc); break;
-    case 'home': wc?.loadURL(svc.url); break;
+    case 'home': { const v = views.get(id); if (v?.activeTab) selectTab(id, null); v?.view?.webContents.loadURL(svc.url); break; }
+    case 'newTab': newTab(id); break;
+    case 'closeTab': { const v = views.get(id); if (v?.activeTab) closeTab(id, v.activeTab); break; }
     case 'devtools': wc?.openDevTools({ mode: 'detach' }); break;
     case 'zoomIn': case 'zoomOut': case 'zoomReset': {
       const z = action === 'zoomReset' ? 1 : Math.min(3, Math.max(0.3, (svc.zoom || 1) + (action === 'zoomIn' ? 0.1 : -0.1)));
-      svc.zoom = Math.round(z * 10) / 10; wc?.setZoomFactor(svc.zoom); store.save(); break;
+      svc.zoom = Math.round(z * 10) / 10; for (const w of allWCs(views.get(id))) w.setZoomFactor(svc.zoom); store.save(); break;
     }
     case 'mute': setSound(svc, { muted: !svc.muted }); break;
     case 'adblock': svc.adblock = !adblockChoice(svc); store.save(); applyAdblock(svc).then(() => wc?.reload()); broadcast(); break;
@@ -448,6 +570,11 @@ function buildMenu() {
       { label: 'Eines de desenvolupament de MultiHub', accelerator: 'CmdOrCtrl+Alt+I', click: () => win.webContents.openDevTools({ mode: 'detach' }) }
     ] },
     { label: 'Finestra', submenu: [
+      { label: 'Pestanya nova del servei', accelerator: 'CmdOrCtrl+T', click: act('newTab') },
+      { label: 'Tanca la pestanya', accelerator: 'CmdOrCtrl+W', click: act('closeTab') },
+      { label: 'Pestanya següent', accelerator: 'Ctrl+PageDown', click: () => !lock.locked && cycleTab(1) },
+      { label: 'Pestanya anterior', accelerator: 'Ctrl+PageUp', click: () => !lock.locked && cycleTab(-1) },
+      { type: 'separator' },
       { label: 'Servei següent', accelerator: 'Ctrl+Tab', click: () => cycle(1) },
       { label: 'Servei anterior', accelerator: 'Ctrl+Shift+Tab', click: () => cycle(-1) },
       ...numbers
@@ -478,7 +605,7 @@ function soundFlags(svc) {
 function setSound(svc, patch) {
   if ('muted' in patch) svc.muted = !!patch.muted;
   if ('notifications' in patch) svc.notifications = !!patch.notifications;
-  views.get(svc.id)?.view?.webContents.setAudioMuted(!!svc.muted);
+  for (const w of allWCs(views.get(svc.id))) w.setAudioMuted(!!svc.muted);
   const ses = session.fromPartition(`persist:service-${svc.id}`);
   const flags = soundFlags(svc);
   for (const wc of require('electron').webContents.getAllWebContents()) {
@@ -576,7 +703,7 @@ async function reloadAllServices(reason = 'manual') {
       if (busy && reason !== 'manual') { mhLog(`Recàrrega (${reason}) omesa, finestra oberta: ${svc.name}`); continue; }
       mhLog(`Recàrrega (${reason}): ${svc.name}`);
       if (v.crashed) { destroyView(svc.id); await createView(svc); }
-      else wc.reload();
+      else for (const w of allWCs(v)) w.reload();
       await new Promise(r => setTimeout(r, 800));
     }
     layout(); broadcast();
@@ -689,6 +816,10 @@ function registerIpc() {
 
   handle('service:activate', (id) => activate(id));
   handle('service:action', (id, action) => serviceAction(id, action));
+  handle('tab:new', (id) => newTab(id));
+  handle('tab:select', (id, tabId) => selectTab(id, tabId));
+  handle('tab:close', (id, tabId) => closeTab(id, tabId));
+  handle('tab:contextMenu', (id, tabId) => tabContextMenu(id, tabId));
 
   handle('service:contextMenu', (id) => {
     const svc = service(id); if (!svc) return;

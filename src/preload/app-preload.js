@@ -20,6 +20,12 @@ contextBridge.exposeInMainWorld('mh', {
   activate: (id) => call('service:activate', id),
   action: (id, a) => call('service:action', id, a),
   contextMenu: (id) => call('service:contextMenu', id),
+  tabs: {
+    add: (id) => call('tab:new', id),
+    select: (id, tabId) => call('tab:select', id, tabId),
+    close: (id, tabId) => call('tab:close', id, tabId),
+    contextMenu: (id, tabId) => call('tab:contextMenu', id, tabId)
+  },
   overlay: (on) => call('ui:overlay', on),
   updateSettings: (p) => call('settings:update', p),
 

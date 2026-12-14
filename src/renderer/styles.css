@@ -65,8 +65,23 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #toolbar .nav button, .ext-btn { width: 32px; height: 32px; border: none; border-radius: 8px; background: transparent;
   color: var(--muted); font-size: 18px; display: grid; place-items: center; }
 #toolbar .nav button:hover, .ext-btn:hover { background: var(--panel); color: var(--text); }
-#active-name { flex: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+#active-name { flex: 0 1 auto; max-width: 220px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 #ext-actions { display: flex; gap: 2px; }
+
+/* Pestanyes del servei (al costat del nom) */
+#tabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+#tabs::-webkit-scrollbar { display: none; }
+.tab { flex: 0 1 190px; min-width: 70px; height: 30px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px;
+  border-radius: 8px; background: transparent; color: var(--muted); border: 1px solid #ffffff14; cursor: default; user-select: none; }
+.tab:hover { background: var(--panel); color: var(--text); }
+.tab.active { background: var(--panel); color: var(--text); border-color: #ffffff30; }
+.tab .label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
+.tab .close { width: 20px; height: 20px; border: none; border-radius: 5px; background: transparent; color: var(--muted);
+  display: grid; place-items: center; font-size: 14px; line-height: 1; padding: 0; }
+.tab .close:hover { background: #ffffff1f; color: var(--text); }
+.tab.loading .label::before { content: '⟳ '; }
+.tab-add { flex: none; width: 28px; height: 28px; border: none; border-radius: 8px; background: transparent; color: var(--muted); font-size: 18px; }
+.tab-add:hover { background: var(--panel); color: var(--text); }
 .ext-btn img { width: 20px; height: 20px; }
 .ext-btn .fallback { font-size: 12px; font-weight: 700; }
 

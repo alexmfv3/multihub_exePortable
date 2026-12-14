@@ -22,6 +22,10 @@ amb una novetat principal: **extensions de navegador compartides per tots els se
 - **Silenciar** un servei el deixa sense cap so (també les notificacions que llança el service worker de la web, com fa WhatsApp);
   **desactivar-ne les notificacions** fa que no en surti cap.
 - Arrossegar per reordenar, silenciar, desactivar (allibera memòria), zoom per servei, menú contextual, corrector ortogràfic.
+- **Pestanyes per servei**: els enllaços que un servei obre a part (un document de Drive, un fil de Gmail, un artefacte de Claude...)
+  surten com a pestanyes al costat del nom del servei, amb la mateixa sessió. `Ctrl+T` pestanya nova, `Ctrl+W` tanca,
+  `Ctrl+RePàg/AvPàg` canvia; clic del mig per tancar i clic dret per a més opcions. Els inicis de sessió, les trucades de
+  WhatsApp i les finestres que la web obre amb mida pròpia continuen sent finestres. Es pot desactivar a Configuració.
 - **Sincronització en tornar de la suspensió**: si l'ordinador ha estat aturat o sense xarxa una estona (10 min per defecte),
   els serveis es recarreguen sols perquè WhatsApp i companyia tornin a mostrar tots els missatges i en ordre. També a mà amb `Ctrl+Shift+R`.
 - Dreceres: `Ctrl+1…9`, `Ctrl+Tab`, `Ctrl+R`, `Ctrl+Shift+R`, `Ctrl+N`, `Ctrl+E`, `Ctrl+Shift+M`, `Ctrl+Shift+I`, `Alt+←/→`.
@@ -45,9 +49,9 @@ MultiHub és **100% portable**: no s'instal·la, i tots els comptes, sessions i 
 
 | Fitxer a `dist/` | Ús |
 |---|---|
-| `MultiHub-0.2.2-setup.exe` | **Instal·lador** (no cal ser administrador). Crea accessos directes i desa les dades a `%APPDATA%\MultiHub`, de manera que es conserven en actualitzar. |
-| `MultiHub-0.2.2-portable.exe` | Un sol fitxer. Cada vegada que arrenca es descomprimeix a una carpeta temporal (triga uns segons). |
-| `MultiHub-0.2.2-win-x64.zip` | Una carpeta amb `MultiHub.exe`. **Arrenca més ràpid**, i és la recomanada per a ús diari. |
+| `MultiHub-0.3.0-setup.exe` | **Instal·lador** (no cal ser administrador). Crea accessos directes i desa les dades a `%APPDATA%\MultiHub`, de manera que es conserven en actualitzar. |
+| `MultiHub-0.3.0-portable.exe` | Un sol fitxer. Cada vegada que arrenca es descomprimeix a una carpeta temporal (triga uns segons). |
+| `MultiHub-0.3.0-win-x64.zip` | Una carpeta amb `MultiHub.exe`. **Arrenca més ràpid**, i és la recomanada per a ús diari. |
 
 > ⚠️ **No obris mai dues còpies de les mateixes dades** (p. ex. el portable i l'instal·lat amb les dades copiades,
 > o la mateixa carpeta en dos ordinadors). Per a WhatsApp són el mateix dispositiu: cada missatge arriba només a la

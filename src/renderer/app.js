@@ -170,6 +170,7 @@ listEl.addEventListener('drop', (e) => {
 function renderToolbar() {
   const active = S.services.find(s => s.id === S.activeId);
   $('#active-name').textContent = active ? active.name : '';
+  renderTabs(active);
   $('#empty').style.display = active && active.enabled ? 'none' : '';
   const box = $('#ext-actions');
   box.replaceChildren();
@@ -184,6 +185,37 @@ function renderToolbar() {
     box.append(btn);
   }
   renderDownloadBadge();
+}
+
+// Pestanyes del servei actiu: "Inici" (la pàgina principal) + les que s'han obert
+let lastTabsSig = '';
+function renderTabs(active) {
+  const box = $('#tabs');
+  const sig = JSON.stringify(active ? [active.id, active.enabled, active.crashed, active.mainTitle, active.activeTab, active.tabs] : null);
+  if (sig === lastTabsSig) return; // sense canvis: no refem res (no es perden clics)
+  lastTabsSig = sig;
+  box.replaceChildren();
+  if (!active || !active.enabled || active.crashed) return;
+  const clean = (t) => String(t || '').replace(/^\(\d+\+?\)\s*/, '').trim();
+  const tab = (id, label, { closable, loading } = {}) => {
+    const el = h('div', {
+      class: `tab${(active.activeTab || null) === id ? ' active' : ''}${loading ? ' loading' : ''}`, title: label,
+      onclick: () => mh.tabs.select(active.id, id),
+      onauxclick: (e) => { if (e.button === 1 && closable) { e.preventDefault(); mh.tabs.close(active.id, id); } },
+      oncontextmenu: (e) => { e.preventDefault(); mh.tabs.contextMenu(active.id, id); }
+    }, h('span', { class: 'label', text: label }));
+    if (closable) el.append(h('button', { class: 'close', text: '×', title: 'Tanca (Ctrl+W)',
+      onclick: (e) => { e.stopPropagation(); mh.tabs.close(active.id, id); } }));
+    return el;
+  };
+  const tabs = active.tabs || [];
+  if (tabs.length) {
+    box.append(tab(null, `⌂ ${clean(active.mainTitle) || 'Inici'}`));
+    for (const t of tabs) box.append(tab(t.id, clean(t.title) || 'Carregant…', { closable: true, loading: t.loading }));
+  }
+  box.append(h('button', { class: 'tab-add', text: '＋', title: 'Pestanya nova d\'aquest servei (Ctrl+T)',
+    onclick: () => mh.tabs.add(active.id) }));
+  box.querySelector('.tab.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 function renderDownloadBadge() {
@@ -450,6 +482,10 @@ function showSettings() {
       onchange: () => mh.updateSettings({ reloadAfterResumeMinutes: Number(resumeMin.value) }) },
       [1, 5, 10, 30, 60].map(m => h('option', { value: String(m), text: `Si ha estat aturat més de ${m} min`,
         selected: (S.settings.reloadAfterResumeMinutes || 10) === m })));
+    body.append(h('h3', { text: 'Pestanyes' }),
+      row('Obre els enllaços del servei en pestanyes',
+        'Els enllaços que s\'obren a part (p. ex. un document de Drive o un fil de Gmail) surten com a pestanyes al costat del nom del servei, en comptes de finestres emergents. Ctrl+T pestanya nova · Ctrl+W tanca · Ctrl+RePàg/AvPàg canvia.',
+        set('openInTabs')));
     body.append(h('h3', { text: 'Sincronització' }),
       row('Recarrega els serveis en tornar de la suspensió',
         'Després d\'una estona amb l\'ordinador aturat o sense xarxa, WhatsApp i altres xats poden perdre missatges o mostrar-los desordenats. Recarregar-los els torna a sincronitzar amb el mòbil. També a mà: Ctrl+Shift+R.',
@@ -494,7 +530,7 @@ function showSettings() {
           h('div', { class: 'row pw-row' }, off, h('button', { class: 'danger', text: 'Desactiva', onclick: () => run(() => mh.lock.disable(off.value), 'Contrasenya mestra desactivada') }))));
     }
 
-    body.append(h('p', { class: 'hint', text: 'Dreceres: Ctrl+1…9 canviar de servei · Ctrl+Tab següent · Ctrl+R recarregar · Ctrl+Shift+R recarregar-ho tot · Ctrl+N afegir · Ctrl+E extensions · Ctrl+J descàrregues · Ctrl+L bloquejar · Ctrl+Shift+M silenciar.' }));
+    body.append(h('p', { class: 'hint', text: 'Dreceres: Ctrl+1…9 canviar de servei · Ctrl+Tab següent · Ctrl+R recarregar · Ctrl+Shift+R recarregar-ho tot · Ctrl+T/W pestanya nova/tanca · Ctrl+N afegir · Ctrl+E extensions · Ctrl+J descàrregues · Ctrl+L bloquejar · Ctrl+Shift+M silenciar.' }));
   };
   fill();
   openModal('Configuració', body, [], { refresh: fill });
