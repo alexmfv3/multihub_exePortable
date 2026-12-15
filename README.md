@@ -115,3 +115,4 @@ src/main/icons.js        icones dels serveis (descàrrega i memòria cau local)
 src/preload/             pont segur renderer ↔ main
 src/renderer/            interfície (barra lateral, modals)
 ```
+
